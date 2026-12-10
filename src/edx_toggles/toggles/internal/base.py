@@ -2,6 +2,7 @@
 Feature toggle base classes
 """
 
+import threading
 from abc import ABC
 
 
@@ -13,13 +14,15 @@ class BaseToggle(ABC):
 
     # Each child class should implement its own cache of class instances, for instance via WeakSet objects.
     _class_instances = None
+    _class_instances_lock = threading.RLock()
 
     def __init__(self, name, default=False, module_name=""):
         self.validate_name(name)
         self.name = name
         self.default = default
         self.module_name = module_name
-        self._class_instances.add(self)
+        with self._class_instances_lock:
+            self._class_instances.add(self)
 
     @classmethod
     def validate_name(cls, name):
@@ -36,4 +39,6 @@ class BaseToggle(ABC):
         """
         Return the list of class instances sorted by name.
         """
-        return sorted(cls._class_instances, key=lambda instance: instance.name)
+        with cls._class_instances_lock:
+            instances = list(cls._class_instances)
+        return sorted(instances, key=lambda instance: instance.name)
