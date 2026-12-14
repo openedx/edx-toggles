@@ -3,6 +3,10 @@
 Unit tests that cover feature toggle functionalities.
 """
 
+import threading
+from unittest.mock import patch
+from weakref import WeakSet
+
 from django.test import TestCase
 
 from edx_toggles import toggles
@@ -78,3 +82,30 @@ class ToggleInstancesTests(TestCase):
         toggles.SettingToggle("NAME1", default=False, module_name="module1")
         instances = toggles.SettingToggle.get_instances()
         self.assertEqual([], instances)
+
+    def test_instance_created_during_get_instances(self):
+        """A toggle created while another thread lists instances does not break the listing."""
+        paused = threading.Event()
+        created = []
+
+        class PausingWeakSet(WeakSet):
+            """WeakSet that pauses after yielding each item."""
+
+            def __iter__(self):
+                for item in super().__iter__():
+                    yield item
+                    paused.set()
+                    thread.join(timeout=0.5)
+
+        def create_toggle():
+            paused.wait(timeout=5)
+            created.append(toggles.SettingToggle("NAME2"))
+
+        with patch.object(toggles.SettingToggle, "_class_instances", PausingWeakSet()):
+            toggle = toggles.SettingToggle("NAME1")
+            thread = threading.Thread(target=create_toggle)
+            thread.start()
+            self.assertEqual([toggle], toggles.SettingToggle.get_instances())
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(["NAME1", "NAME2"], [t.name for t in toggles.SettingToggle.get_instances()])
